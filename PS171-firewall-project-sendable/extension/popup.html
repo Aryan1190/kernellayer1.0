@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>KernelLayer</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main id="app" aria-live="polite">
+      <header>
+        <div>
+          <p class="eyebrow">KERNELLAYER LOCAL FIREWALL</p>
+          <h1 id="page-state-title">Scanning</h1>
+        </div>
+        <span id="state" class="state">SCANNING</span>
+      </header>
+      <p class="subtitle">Minimum necessary perception for browser agents.</p>
+      <section class="card">
+        <h2>Browser Sensor</h2>
+        <div id="sensor" class="grid"></div>
+      </section>
+      <section class="card">
+        <h2>Security decision</h2>
+        <div id="decision"></div>
+      </section>
+      <section class="card">
+        <h2>Protected content</h2>
+        <div id="detections" class="evidence"></div>
+      </section>
+      <section class="card">
+        <h2>Agent task</h2>
+        <label class="task-label" for="task-goal"
+          >Tell KernelLayer what to do on this tab</label
+        >
+        <textarea
+          id="task-goal"
+          rows="3"
+          placeholder="Example: open the search result for Example and find the shipping policy"
+        ></textarea>
+        <div class="task-actions">
+          <button id="send-task-model" class="secondary" type="button">
+            Send task to model
+          </button>
+          <button id="start-agent" type="button">Start agent</button>
+          <button id="stop-agent" class="secondary" type="button">Stop</button>
+        </div>
+        <div id="agent-status" class="agent-status">No agent task running.</div>
+      </section>
+      <section class="card" id="pending-card" hidden>
+        <h2>Waiting for confirmation</h2>
+        <div id="pending" class="evidence"></div>
+      </section>
+      <section class="card">
+        <h2>Performance</h2>
+        <div id="performance" class="grid"></div>
+      </section>
+      <footer>
+        <span id="source">Source: local content script → service worker</span
+        ><span id="mode">DOM + RULES</span>
+      </footer>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>

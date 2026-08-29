@@ -1,0 +1,206 @@
+:root {
+  color-scheme: dark;
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  background: #0b1020;
+  color: #e8eefc;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  min-width: 360px;
+  background: radial-gradient(circle at top right, #18355a, #0b1020 55%);
+}
+main {
+  padding: 20px;
+}
+header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+}
+h1 {
+  margin: 2px 0 0;
+  font-size: 28px;
+  letter-spacing: -0.03em;
+}
+h2 {
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.11em;
+  margin: 0 0 14px;
+  color: #95a8ca;
+}
+.eyebrow {
+  margin: 0;
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: #78d6b0;
+  font-weight: 700;
+}
+.subtitle {
+  color: #aebbd3;
+  font-size: 13px;
+  margin: 8px 0 18px;
+}
+.state {
+  color: #78d6b0;
+  border: 1px solid #2b8c6d;
+  padding: 6px 8px;
+  border-radius: 999px;
+  font:
+    700 10px ui-monospace,
+    monospace;
+}
+.state.clear {
+  color: #7dd3fc;
+  border-color: #38bdf8;
+}
+.state.sanitize {
+  color: #ffd37a;
+  border-color: #a8792d;
+}
+.state.confirm {
+  color: #ffd37a;
+  border-color: #a8792d;
+}
+.state.block {
+  color: #ff8590;
+  border-color: #9a3d52;
+}
+.card {
+  border: 1px solid #263858;
+  background: rgba(16, 26, 49, 0.82);
+  border-radius: 12px;
+  padding: 14px;
+  margin: 10px 0;
+}
+.grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.metric {
+  padding: 9px;
+  background: #111d36;
+  border-radius: 8px;
+}
+.metric b {
+  display: block;
+  font-size: 18px;
+}
+.metric small {
+  color: #94a5c5;
+}
+.decision {
+  font-size: 18px;
+  font-weight: 750;
+}
+.reason {
+  color: #adbad1;
+  font-size: 12px;
+  margin-top: 7px;
+}
+.decision.sanitize,
+.decision.confirm {
+  color: #ffd37a;
+}
+.decision.block,
+.decision.blocked {
+  color: #ff8590;
+}
+.evidence {
+  color: #c4d0e5;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.evidence div {
+  padding: 5px 0;
+  border-bottom: 1px solid #24324d;
+}
+.evidence small {
+  color: #8296bb;
+}
+.masked {
+  color: #ffd37a;
+  font-family: ui-monospace, monospace;
+}
+.visual-output {
+  margin-top: 9px;
+  padding: 9px;
+  border: 1px solid #2b456f;
+  border-radius: 8px;
+  color: #dce7ff;
+}
+textarea {
+  display: block;
+  width: 100%;
+  resize: vertical;
+  border: 1px solid #2b456f;
+  border-radius: 8px;
+  background: #0b1730;
+  color: #e8eefc;
+  padding: 9px;
+  font: inherit;
+  font-size: 12px;
+}
+.task-label {
+  display: block;
+  color: #adbad1;
+  font-size: 12px;
+  margin-bottom: 7px;
+}
+.task-actions {
+  display: flex;
+  gap: 8px;
+}
+.task-actions button {
+  flex: 1;
+}
+button.secondary {
+  border-color: #596b8f;
+  color: #b8c6df;
+}
+.agent-status {
+  margin-top: 10px;
+  color: #adbad1;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.agent-status.running {
+  color: #9ff2d2;
+}
+.agent-status.waiting_confirmation {
+  color: #ffe1a0;
+}
+.agent-status.error {
+  color: #ff8590;
+}
+button {
+  margin-top: 10px;
+  border: 1px solid #2b8c6d;
+  border-radius: 999px;
+  background: #102940;
+  color: #9ff2d2;
+  padding: 8px 11px;
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.pending-item button {
+  display: block;
+  border-color: #a8792d;
+  color: #ffe1a0;
+}
+footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 15px;
+  color: #7184a7;
+  font-size: 10px;
+}
