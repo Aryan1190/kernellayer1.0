@@ -13,9 +13,14 @@ if (!contentWindow.__kernelLayerContentLoaded) {
   let mutationCount = 0;
   let timer: number | undefined;
   const report = async () => {
-    const context: PageContext = collectPageContext();
-    context.mutationCount = mutationCount;
-    await chrome.runtime.sendMessage({ type: "PS171_CONTEXT", context });
+    try {
+      const context: PageContext = collectPageContext();
+      context.mutationCount = mutationCount;
+      await chrome.runtime.sendMessage({ type: "PS171_CONTEXT", context });
+    } catch {
+      // The extension may be reloading or the page may be tearing down.
+      // The popup/background can request a fresh context on the next run.
+    }
   };
   const observer = new MutationObserver(() => {
     mutationCount += 1;
@@ -68,117 +73,143 @@ if (!contentWindow.__kernelLayerContentLoaded) {
     );
   }
   function executeAction(action: BrowserAction): ActionExecutionResult {
-    const element = elementForAction(action);
-    if (["CLICK", "TYPE", "SUBMIT"].includes(action.type) && !element)
+    try {
+      const element = elementForAction(action);
+      if (["CLICK", "TYPE", "SUBMIT"].includes(action.type) && !element)
+        return {
+          ok: false,
+          actionId: action.id,
+          message: "The requested DOM element is no longer present."
+        };
+      if (element && !element.isConnected)
+        return {
+          ok: false,
+          actionId: action.id,
+          message: "Target is detached."
+        };
+      if (element) {
+        const rect = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        if (
+          rect.width <= 0 ||
+          rect.height <= 0 ||
+          style.visibility === "hidden" ||
+          style.display === "none"
+        )
+          return {
+            ok: false,
+            actionId: action.id,
+            message: "Target is not visible.",
+            elementId: action.target?.elementId
+          };
+        if ((element as HTMLButtonElement | HTMLInputElement).disabled === true)
+          return {
+            ok: false,
+            actionId: action.id,
+            message: "Target is disabled.",
+            elementId: action.target?.elementId
+          };
+        element.scrollIntoView({ block: "center", inline: "center" });
+      }
+      if (action.type === "CLICK" && element) {
+        if (elementIsSensitive(element))
+          return {
+            ok: false,
+            actionId: action.id,
+            message: "Sensitive controls cannot be activated by the agent.",
+            elementId: action.target?.elementId
+          };
+        element.click();
+        return {
+          ok: true,
+          actionId: action.id,
+          message: "DOM click dispatched.",
+          elementId: action.target?.elementId
+        };
+      }
+      if (action.type === "TYPE" && element) {
+        if (!action.value || elementIsSensitive(element))
+          return {
+            ok: false,
+            actionId: action.id,
+            message: "The agent cannot type into sensitive controls.",
+            elementId: action.target?.elementId
+          };
+        const input = element as HTMLInputElement | HTMLTextAreaElement;
+        if ("value" in input) {
+          const prototype = Object.getPrototypeOf(input) as { value?: unknown };
+          const descriptor = Object.getOwnPropertyDescriptor(
+            prototype,
+            "value"
+          );
+          descriptor?.set?.call(input, action.value);
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+          input.dispatchEvent(new Event("change", { bubbles: true }));
+        } else if (element.isContentEditable) {
+          element.textContent = action.value;
+          element.dispatchEvent(
+            new InputEvent("input", { bubbles: true, data: action.value })
+          );
+        }
+        return {
+          ok: true,
+          actionId: action.id,
+          message: "Text entered into the DOM control.",
+          elementId: action.target?.elementId
+        };
+      }
+      if (action.type === "SUBMIT" && element) {
+        if (elementIsSensitive(element))
+          return {
+            ok: false,
+            actionId: action.id,
+            message: "Sensitive forms cannot be submitted by the agent.",
+            elementId: action.target?.elementId
+          };
+        if (element instanceof HTMLFormElement) element.requestSubmit();
+        else element.click();
+        return {
+          ok: true,
+          actionId: action.id,
+          message: "Submit action dispatched.",
+          elementId: action.target?.elementId
+        };
+      }
+      if (action.type === "SCROLL") {
+        window.scrollTo({
+          left: action.target?.x ?? window.scrollX,
+          top: action.target?.y ?? window.scrollY,
+          behavior: "smooth"
+        });
+        return {
+          ok: true,
+          actionId: action.id,
+          message: "Page scroll started."
+        };
+      }
       return {
         ok: false,
         actionId: action.id,
-        message: "The requested DOM element is no longer present."
+        message: `Action ${action.type} is handled by the extension background.`
       };
-    if (element && !element.isConnected)
-      return { ok: false, actionId: action.id, message: "Target is detached." };
-    if (element) {
-      const rect = element.getBoundingClientRect();
-      const style = getComputedStyle(element);
-      if (
-        rect.width <= 0 ||
-        rect.height <= 0 ||
-        style.visibility === "hidden" ||
-        style.display === "none"
-      )
-        return {
-          ok: false,
-          actionId: action.id,
-          message: "Target is not visible.",
-          elementId: action.target?.elementId
-        };
-      if ((element as HTMLButtonElement | HTMLInputElement).disabled === true)
-        return {
-          ok: false,
-          actionId: action.id,
-          message: "Target is disabled.",
-          elementId: action.target?.elementId
-        };
-      element.scrollIntoView({ block: "center", inline: "center" });
-    }
-    if (action.type === "CLICK" && element) {
-      if (elementIsSensitive(element))
-        return {
-          ok: false,
-          actionId: action.id,
-          message: "Sensitive controls cannot be activated by the agent.",
-          elementId: action.target?.elementId
-        };
-      element.click();
+    } catch (error) {
       return {
-        ok: true,
+        ok: false,
         actionId: action.id,
-        message: "DOM click dispatched.",
-        elementId: action.target?.elementId
+        message:
+          error instanceof Error
+            ? error.message
+            : "The page rejected the requested action."
       };
     }
-    if (action.type === "TYPE" && element) {
-      if (!action.value || elementIsSensitive(element))
-        return {
-          ok: false,
-          actionId: action.id,
-          message: "The agent cannot type into sensitive controls.",
-          elementId: action.target?.elementId
-        };
-      const input = element as HTMLInputElement | HTMLTextAreaElement;
-      if ("value" in input) {
-        const prototype = Object.getPrototypeOf(input) as { value?: unknown };
-        const descriptor = Object.getOwnPropertyDescriptor(prototype, "value");
-        descriptor?.set?.call(input, action.value);
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-        input.dispatchEvent(new Event("change", { bubbles: true }));
-      } else if (element.isContentEditable) {
-        element.textContent = action.value;
-        element.dispatchEvent(
-          new InputEvent("input", { bubbles: true, data: action.value })
-        );
-      }
-      return {
-        ok: true,
-        actionId: action.id,
-        message: "Text entered into the DOM control.",
-        elementId: action.target?.elementId
-      };
-    }
-    if (action.type === "SUBMIT" && element) {
-      if (elementIsSensitive(element))
-        return {
-          ok: false,
-          actionId: action.id,
-          message: "Sensitive forms cannot be submitted by the agent.",
-          elementId: action.target?.elementId
-        };
-      if (element instanceof HTMLFormElement) element.requestSubmit();
-      else element.click();
-      return {
-        ok: true,
-        actionId: action.id,
-        message: "Submit action dispatched.",
-        elementId: action.target?.elementId
-      };
-    }
-    if (action.type === "SCROLL") {
-      window.scrollTo({
-        left: action.target?.x ?? window.scrollX,
-        top: action.target?.y ?? window.scrollY,
-        behavior: "smooth"
-      });
-      return { ok: true, actionId: action.id, message: "Page scroll started." };
-    }
-    return {
-      ok: false,
-      actionId: action.id,
-      message: `Action ${action.type} is handled by the extension background.`
-    };
   }
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message === "PS171_GET_CONTEXT") {
-      sendResponse(collectPageContext());
+      try {
+        sendResponse(collectPageContext());
+      } catch {
+        sendResponse(undefined);
+      }
       return false;
     }
     if (

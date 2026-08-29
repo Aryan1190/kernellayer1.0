@@ -43,6 +43,27 @@ function safe(value: string): string {
       ] ?? char
   );
 }
+function userError(error: unknown, fallback: string): string {
+  const raw =
+    error instanceof Error
+      ? error.message
+      : typeof error === "string"
+        ? error
+        : "";
+  const message = raw || fallback;
+  if (
+    /receiving end does not exist|could not establish connection/i.test(message)
+  ) {
+    return "KernelLayer could not connect to this webpage. Reload the tab once, then open KernelLayer again.";
+  }
+  if (/MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND/i.test(message)) {
+    return "Chrome is rate-limiting screenshots. Wait a second, then run the screenshot task again.";
+  }
+  if (/failed to fetch/i.test(message)) {
+    return "Local model files could not be loaded from this extension build. Reload KernelLayer from the latest dist/extension folder.";
+  }
+  return message;
+}
 function setHtml(selector: string, html: string): void {
   const node = document.querySelector<HTMLElement>(selector);
   if (node) node.innerHTML = html;
@@ -324,6 +345,9 @@ document
           setHtml("#agent-status", safe(response.message));
         return render();
       })
+      .catch((error: unknown) =>
+        setHtml("#agent-status", safe(userError(error, "Task reading failed.")))
+      )
       .finally(() => {
         if (button) {
           button.disabled = false;
@@ -356,7 +380,16 @@ document
             })
           : undefined
       )
-      .then(() => render())
+      .then((result) => {
+        const response = result as
+          { ok?: boolean; message?: string } | undefined;
+        if (response?.ok === false && response.message)
+          setHtml("#agent-status", safe(response.message));
+        return render();
+      })
+      .catch((error: unknown) =>
+        setHtml("#agent-status", safe(userError(error, "Agent start failed.")))
+      )
       .finally(() => {
         if (button) {
           button.disabled = false;
@@ -377,12 +410,21 @@ document
             })
           : undefined
       )
-      .then(() => render());
+      .then((result) => {
+        const response = result as
+          { ok?: boolean; message?: string } | undefined;
+        if (response?.ok === false && response.message)
+          setHtml("#agent-status", safe(response.message));
+        return render();
+      })
+      .catch((error: unknown) =>
+        setHtml("#agent-status", safe(userError(error, "Stop failed.")))
+      );
   });
 void render().catch((error: unknown) =>
   setHtml(
     "#decision",
-    `<div class="decision blocked">ERROR</div><div class="reason">${safe(error instanceof Error ? error.message : "Unable to read local page status.")}</div>`
+    `<div class="decision blocked">ERROR</div><div class="reason">${safe(userError(error, "Unable to read local page status."))}</div>`
   )
 );
 const refreshTimer = window.setInterval(() => void render(), 1200);

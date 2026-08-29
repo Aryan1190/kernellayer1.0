@@ -93,6 +93,38 @@ function originOf(url: string): string {
     return "unknown";
   }
 }
+function errorMessage(error: unknown, fallback: string): string {
+  const raw =
+    error instanceof Error
+      ? error.message
+      : typeof error === "string"
+        ? error
+        : "";
+  const message = raw || fallback;
+  if (/MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND/i.test(message)) {
+    return "Chrome is rate-limiting screenshots. Wait a second, then run the screenshot task again.";
+  }
+  if (
+    /receiving end does not exist|could not establish connection/i.test(message)
+  ) {
+    return "KernelLayer could not connect to this webpage. Reload the tab once, then open KernelLayer again.";
+  }
+  if (
+    /cannot access|extensions gallery|chrome:|edge:|browser ui/i.test(message)
+  ) {
+    return "This browser/internal page cannot be inspected by an extension. Open a normal website tab.";
+  }
+  if (
+    /download/i.test(message) &&
+    /permission|denied|not allowed/i.test(message)
+  ) {
+    return "Chrome blocked the screenshot download. Check KernelLayer's Downloads permission and try again.";
+  }
+  if (/failed to fetch/i.test(message)) {
+    return "Local model files could not be loaded from the extension bundle. Reload the extension from the latest dist/extension folder.";
+  }
+  return message;
+}
 function ensureVision(): Promise<void> {
   if (!visionInitialization) {
     visionStatus.state = "LOADING";
@@ -109,10 +141,10 @@ function ensureVision(): Promise<void> {
         visionInitialization = undefined;
         visionStatus.state = "ERROR";
         visionStatus.available = false;
-        visionStatus.reason =
-          error instanceof Error
-            ? error.message
-            : "Local SmolVLM failed safely.";
+        visionStatus.reason = errorMessage(
+          error,
+          "Local SmolVLM failed safely."
+        );
         throw error;
       });
   }
@@ -183,6 +215,18 @@ function recordContext(
     vision: { ...visionStatus }
   };
 }
+
+function decodeDataUrl(dataUrl: string): Blob {
+  const match = /^data:([^;,]+)?(;base64)?,(.*)$/s.exec(dataUrl);
+  if (!match) throw new Error("The browser returned an invalid screenshot.");
+  const payload = match[3] ?? "";
+  const binary = match[2] ? atob(payload) : decodeURIComponent(payload);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1)
+    bytes[index] = binary.charCodeAt(index);
+  return new Blob([bytes], { type: match[1] ?? "image/png" });
+}
+
 async function redactScreenshot(
   screenshot: string,
   context: PageContext
@@ -192,9 +236,7 @@ async function redactScreenshot(
     typeof createImageBitmap === "undefined"
   )
     return undefined;
-  const bitmap = await createImageBitmap(
-    await (await fetch(screenshot)).blob()
-  );
+  const bitmap = await createImageBitmap(decodeDataUrl(screenshot));
   const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
   const drawing = canvas.getContext("2d");
   if (!drawing) {
@@ -300,10 +342,10 @@ async function scanScreenInternal(
   } catch (error) {
     visionStatus.state = vision.isAvailable() ? "READY" : "ERROR";
     visionStatus.available = vision.isAvailable();
-    visionStatus.reason =
-      error instanceof Error
-        ? error.message
-        : "Local screen scan failed safely.";
+    visionStatus.reason = errorMessage(
+      error,
+      "Local screen scan failed safely."
+    );
     const failed = contexts.get(tabId) ?? base;
     failed.vision = { ...visionStatus };
     contexts.set(tabId, failed);
@@ -371,7 +413,12 @@ async function readContextWithRetry(tabId: number): Promise<PageContext> {
     }
   }
   throw lastError instanceof Error
-    ? lastError
+    ? new Error(
+        errorMessage(
+          lastError,
+          "The page did not become available for local inspection."
+        )
+      )
     : new Error("The page did not become available for local inspection.");
 }
 function unavailablePageContext(url: string, title = ""): PageContext {
@@ -664,6 +711,46 @@ function taskNeedsSiteName(task: string): boolean {
   );
 }
 
+function readableSummary(record: PageRecord): string {
+  const lines = record.sanitized.sanitizedContext
+    .replace(/\r/g, "")
+    .split(/\n+/)
+    .map((line) => line.replace(/\s+/g, " ").trim())
+    .filter((line) => line.length >= 3);
+  const unique = [...new Set(lines)].filter(
+    (line) =>
+      !/^\[?(EMAIL|PHONE|CARD_NUMBER|PASSWORD|AUTH_TOKEN|ACCOUNT_NUMBER)\]?$/i.test(
+        line
+      )
+  );
+  const headings = unique
+    .filter((line) => line.length <= 140)
+    .filter((line) => /[A-Za-z]/.test(line))
+    .slice(0, 6);
+  const paragraphs = unique.filter((line) => line.length > 35).slice(0, 8);
+  const controls = record.sanitized.elements
+    .filter((element) => element.visible && !element.sensitive)
+    .filter((element) =>
+      ["button", "a", "input", "textarea", "select"].includes(element.tag)
+    )
+    .map((element) => elementLabel(element))
+    .filter(Boolean)
+    .slice(0, 10);
+  return [
+    `PAGE: ${record.context.title || "(untitled)"}`,
+    `URL: ${record.context.url}`,
+    headings.length ? `KEY HEADINGS/ITEMS:\n- ${headings.join("\n- ")}` : "",
+    paragraphs.length ? `PAGE CONTENT:\n${paragraphs.join("\n")}` : "",
+    controls.length ? `VISIBLE CONTROLS:\n- ${controls.join("\n- ")}` : "",
+    record.visual?.text
+      ? `VISUAL SCREEN NOTES (LOCAL SMOLVLM):\n${record.visual.text.slice(0, 700)}`
+      : ""
+  ]
+    .filter(Boolean)
+    .join("\n\n")
+    .slice(0, 3200);
+}
+
 function navigationIntent(task: string): boolean {
   return /\b(go|open|visit|navigate)\b/i.test(task);
 }
@@ -685,6 +772,22 @@ function screenshotIntent(task: string): boolean {
 
 function newTabRequested(task: string): boolean {
   return /\b(?:in|on)\s+(?:a\s+)?new\s+tab\b/i.test(task);
+}
+
+function siteSearchRequest(
+  task: string
+): { site: string; query: string } | undefined {
+  const searchFirst = task.match(
+    /^(?:please\s+)?(?:search|look\s+for|find)\s+(.+?)\s+(?:in|on)\s+(.+?)(?:\s+in\s+(?:it|there))?\s*$/i
+  );
+  if (searchFirst?.[1] && searchFirst[2]) {
+    return { site: searchFirst[2].trim(), query: searchFirst[1].trim() };
+  }
+  const match = task.match(
+    /\b(?:open|go\s+(?:to|on)|visit|navigate\s+to)\s+(.+?)\s+(?:and\s+)?(?:search|look\s+for)\s+(.+?)(?:\s+(?:in|on)\s+(?:it|there))?\s*$/i
+  );
+  if (!match?.[1] || !match[2]) return undefined;
+  return { site: match[1].trim(), query: match[2].trim() };
 }
 
 function wantsGoogleAiMode(task: string): boolean {
@@ -765,6 +868,7 @@ function makeAgentResult(record: PageRecord, task: string): string {
   if (taskNeedsSiteName(task)) {
     return `WEBSITE NAME: ${hostname}\nURL: ${record.context.url}\nPAGE TITLE: ${record.context.title || "(untitled)"}`;
   }
+  if (taskNeedsSummary(task)) return readableSummary(record);
   const targetTerms = words(task);
   const matches = record.sanitized.elements
     .filter((element) => element.visible && !element.sensitive)
@@ -830,6 +934,72 @@ function nextAgentAction(
   }
   if (taskNeedsSummary(task)) {
     return { done: true, message: makeAgentResult(record, task) };
+  }
+  const siteSearch = siteSearchRequest(task);
+  if (siteSearch) {
+    const site = siteSearch.site
+      .replace(/\b(?:website|site|page|tab)\b/gi, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    const domain = site.match(
+      /^(?:https?:\/\/)?(?:www\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)$/i
+    )?.[1];
+    const words = site.split(/\s+/).filter(Boolean);
+    const targetDomain =
+      domain ??
+      (words.length <= 4 ? `${words.join("").toLowerCase()}.com` : undefined);
+    if (
+      targetDomain &&
+      !record.context.url.toLowerCase().includes(targetDomain.toLowerCase())
+    ) {
+      return {
+        done: false,
+        message: `Opening ${targetDomain} before searching inside it.`,
+        action: {
+          id: crypto.randomUUID(),
+          type: "NAVIGATE",
+          url: `https://${targetDomain}`,
+          newTab: newTabRequested(task),
+          origin: originOf(record.context.url)
+        }
+      };
+    }
+    const input = typeTarget(record);
+    if (!input)
+      return {
+        done: false,
+        message: "No safe search input was found on the current page."
+      };
+    if (input.value?.trim() !== siteSearch.query) {
+      return {
+        done: false,
+        message: `Typing the search query into ${input.id}.`,
+        action: {
+          id: crypto.randomUUID(),
+          type: "TYPE",
+          target: { elementId: input.id, label: elementLabel(input) },
+          value: siteSearch.query,
+          origin: originOf(record.context.url)
+        }
+      };
+    }
+    const submit = searchTarget(record);
+    if (submit) {
+      return {
+        done: false,
+        message: `Submitting the search using ${submit.id}.`,
+        action: {
+          id: crypto.randomUUID(),
+          type: "CLICK",
+          target: { elementId: submit.id, label: elementLabel(submit) },
+          origin: originOf(record.context.url)
+        }
+      };
+    }
+    return {
+      done: true,
+      message: `Search text entered in ${input.id}; no safe submit control was found.`
+    };
   }
   const explicitUrl = task.match(/https?:\/\/[^\s]+/i)?.[0];
   if (explicitUrl && !record.context.url.startsWith(explicitUrl)) {
@@ -1219,33 +1389,57 @@ async function executeAllowed(
         actionId: action.id,
         message: "Only http(s) navigation is permitted."
       };
-    if (action.newTab) {
-      await chrome.tabs.create({ url: action.url });
-      return { ok: true, actionId: action.id, message: "Opened in a new tab." };
-    }
-    await chrome.tabs.update(tabId, { url: action.url });
-    return { ok: true, actionId: action.id, message: "Navigation started." };
-  }
-  if (action.type === "SCREENSHOT") {
-    const tab = await chrome.tabs.get(tabId);
-    if (tab.windowId === undefined)
+    try {
+      if (action.newTab) {
+        await chrome.tabs.create({ url: action.url });
+        return {
+          ok: true,
+          actionId: action.id,
+          message: "Opened in a new tab."
+        };
+      }
+      await chrome.tabs.update(tabId, { url: action.url });
+      return {
+        ok: true,
+        actionId: action.id,
+        message: "Navigation started."
+      };
+    } catch (error) {
       return {
         ok: false,
         actionId: action.id,
-        message: "No active browser window is available."
+        message: errorMessage(error, "Navigation failed safely.")
       };
-    const image = await captureScreen(tabId, tab.windowId);
-    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-    await chrome.downloads.download({
-      url: image,
-      filename: `KernelLayer/screenshots/screenshot-${stamp}.png`,
-      saveAs: false
-    });
-    return {
-      ok: true,
-      actionId: action.id,
-      message: "Screenshot saved to Downloads/KernelLayer/screenshots."
-    };
+    }
+  }
+  if (action.type === "SCREENSHOT") {
+    try {
+      const tab = await chrome.tabs.get(tabId);
+      if (tab.windowId === undefined)
+        return {
+          ok: false,
+          actionId: action.id,
+          message: "No active browser window is available."
+        };
+      const image = await captureScreen(tabId, tab.windowId);
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+      await chrome.downloads.download({
+        url: image,
+        filename: `KernelLayer/screenshots/screenshot-${stamp}.png`,
+        saveAs: false
+      });
+      return {
+        ok: true,
+        actionId: action.id,
+        message: "Screenshot saved to Downloads/KernelLayer/screenshots."
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        actionId: action.id,
+        message: errorMessage(error, "Screenshot failed safely.")
+      };
+    }
   }
   try {
     return (await chrome.tabs.sendMessage(tabId, {
@@ -1256,10 +1450,7 @@ async function executeAllowed(
     return {
       ok: false,
       actionId: action.id,
-      message:
-        error instanceof Error
-          ? error.message
-          : "The page action failed safely."
+      message: errorMessage(error, "The page action failed safely.")
     };
   }
 }
@@ -1343,11 +1534,7 @@ chrome.runtime.onMessage.addListener(
           sendResponse({
             decision: "BLOCK",
             risk: 1,
-            reasons: [
-              error instanceof Error
-                ? error.message
-                : "Context processing failed safely."
-            ],
+            reasons: [errorMessage(error, "Context processing failed safely.")],
             evidence: []
           })
         );
@@ -1436,10 +1623,7 @@ chrome.runtime.onMessage.addListener(
         sendResponse({ ok: true, ...agentPayload(record) });
       })().catch((error: unknown) =>
         (() => {
-          const message =
-            error instanceof Error
-              ? error.message
-              : "Page reading failed safely.";
+          const message = errorMessage(error, "Page reading failed safely.");
           tabErrors.set(tabId, message);
           sendResponse({ ok: false, message });
         })()
@@ -1460,17 +1644,28 @@ chrome.runtime.onMessage.addListener(
         return false;
       }
       if (request.type === "PS171_EVALUATE_ACTION") {
-        void resolveActionTarget(request.action, tabId).then((prepared) => {
-          const policy = actionPolicy(prepared, contexts.get(tabId));
-          audit({
-            type: "ACTION",
-            origin: prepared.origin,
-            decision: policy.decision,
-            summary: `${prepared.type} evaluated`,
-            evidence: policy.reasons
-          });
-          sendResponse(policy);
-        });
+        void resolveActionTarget(request.action, tabId)
+          .then((prepared) => {
+            const policy = actionPolicy(prepared, contexts.get(tabId));
+            audit({
+              type: "ACTION",
+              origin: prepared.origin,
+              decision: policy.decision,
+              summary: `${prepared.type} evaluated`,
+              evidence: policy.reasons
+            });
+            sendResponse(policy);
+          })
+          .catch((error: unknown) =>
+            sendResponse({
+              decision: "BLOCK",
+              risk: 1,
+              reasons: [
+                errorMessage(error, "Action evaluation failed safely.")
+              ],
+              evidence: []
+            })
+          );
         return true;
       }
       void processAgentAction(request.action, tabId)
@@ -1481,9 +1676,7 @@ chrome.runtime.onMessage.addListener(
               decision: "BLOCK",
               risk: 1,
               reasons: [
-                error instanceof Error
-                  ? error.message
-                  : "Action processing failed safely."
+                errorMessage(error, "Action processing failed safely.")
               ],
               evidence: []
             }
@@ -1534,10 +1727,7 @@ chrome.runtime.onMessage.addListener(
         .catch((error: unknown) =>
           sendResponse({
             ok: false,
-            message:
-              error instanceof Error
-                ? error.message
-                : "Confirmed action failed safely."
+            message: errorMessage(error, "Confirmed action failed safely.")
           })
         );
       return true;
