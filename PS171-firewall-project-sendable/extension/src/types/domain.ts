@@ -15,6 +15,7 @@ export type ActionType =
   | "CLICK"
   | "TYPE"
   | "SCROLL"
+  | "SCREENSHOT"
   | "NAVIGATE"
   | "SUBMIT"
   | "DOWNLOAD"
@@ -112,6 +113,7 @@ export interface BrowserAction {
   };
   value?: string;
   url?: string;
+  newTab?: boolean;
   origin: string;
 }
 export interface UserPolicy {

@@ -8,7 +8,7 @@ PS171 is a security wall, not a general browser agent. It collects bounded struc
 
 `content script → service worker → local detection/sanitization/policy → popup dashboard`
 
-The normal perception route is DOM → deterministic rules → local SmolVLM visual scan → policy. SmolVLM-256M-Instruct is loaded through Transformers.js with the official q4 ONNX vision and decoder exports. The model is downloaded once and cached locally by the browser; page screenshots remain on-device. Model output is advisory evidence only and cannot execute actions or weaken deterministic policy.
+The normal perception route is DOM → deterministic rules → local SmolVLM visual scan → policy. SmolVLM-256M-Instruct is loaded through Transformers.js with the official q4 ONNX vision and decoder exports. The q4 ONNX model files are bundled in `dist/extension/model`; remote model loading is disabled and page screenshots remain on-device. Model output is advisory evidence only and cannot execute actions or weaken deterministic policy.
 
 KernelLayer also includes a bounded task controller in the extension popup. Enter a task such as “open the search result for Example and find the shipping policy”. It repeatedly observes the current tab, sends only a redacted screenshot to SmolVLM, matches the sanitized DOM to a real element ID, and routes navigation/click/scroll actions through the firewall. Passwords, payment details, tokens, and other detected sensitive values stay out of the agent payload. Sends and other external side effects require confirmation; payments, transfers, deletes, and sensitive controls are blocked.
 
@@ -38,7 +38,7 @@ Useful fixtures are `/basic/`, `/malicious/`, and `/visual/`. The popup shows se
 
 ## Model setup and offline behavior
 
-`npm run setup:model` records the pinned model configuration. On the first protected page, the extension downloads the model weights and caches them locally; subsequent inference is local and works without sending page data to a server. WebGPU is used when available and WASM is the compatibility fallback. If the model is unavailable, deterministic protection remains active and never treats the missing model as permission to proceed.
+`npm run setup:model` records the pinned model configuration. The build includes the model weights in `dist/extension/model`, so inference works without internet or API calls. WebGPU is used when available and WASM is the compatibility fallback. If the model is unavailable, deterministic protection remains active and never treats the missing model as permission to proceed.
 
 ## Add detectors and policy rules
 

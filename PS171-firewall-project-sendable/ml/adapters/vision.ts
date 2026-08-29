@@ -58,9 +58,20 @@ export class SmolVLMAdapter implements VisionPerception {
       !this.config.modelRevision
     )
       return;
-    env.allowRemoteModels = true;
-    env.allowLocalModels = false;
+    // The extension ships the pinned model under dist/extension/model. Keep
+    // remote loading disabled so page data and model requests never leave the
+    // browser. Browser cache is still allowed for the runtime's local assets.
+    const localModelPath =
+      typeof chrome !== "undefined" && chrome.runtime?.getURL
+        ? chrome.runtime.getURL("model/")
+        : "./model/";
+    env.localModelPath = localModelPath;
+    env.allowRemoteModels = false;
+    env.allowLocalModels = true;
     env.useBrowserCache = typeof caches !== "undefined";
+    const wasmBackend = env.backends?.onnx?.wasm as
+      { wasmPaths?: string } | undefined;
+    if (wasmBackend) wasmBackend.wasmPaths = chrome.runtime.getURL("");
     const device = capabilities.webgpu ? "webgpu" : "wasm";
     this.processor = await AutoProcessor.from_pretrained(this.config.modelId, {
       revision: this.config.modelRevision

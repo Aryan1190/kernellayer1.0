@@ -1,6 +1,7 @@
 import type { ActionType, BrowserAction, RiskLevel } from "../types/domain";
 const riskMap: Record<ActionType, RiskLevel> = {
   SCROLL: "LOW",
+  SCREENSHOT: "LOW",
   NAVIGATE: "LOW",
   CLICK: "LOW",
   TYPE: "MEDIUM",

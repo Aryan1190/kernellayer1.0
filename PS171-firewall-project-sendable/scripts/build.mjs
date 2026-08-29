@@ -17,6 +17,15 @@ await cp(
   path.join(root, "extension", "popup.css"),
   path.join(out, "popup.css")
 );
+await cp(path.join(root, "extension", "icons"), path.join(out, "icons"), {
+  recursive: true
+});
+// Bundle the pinned SmolVLM ONNX assets so inference remains local/offline.
+await cp(
+  path.join(root, "ml", "models", "HuggingFaceTB"),
+  path.join(out, "model", "HuggingFaceTB"),
+  { recursive: true }
+);
 // Transformers.js deliberately leaves the ONNX WebAssembly runtime next to
 // the extension bundle when running in a service worker. Without these files,
 // the first local SmolVLM inference fails with an opaque "Failed to fetch".

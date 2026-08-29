@@ -99,7 +99,7 @@ function renderAgentStatus(agent?: AgentRun, visualText?: string): void {
       : "No agent task running.";
   } else {
     const latest = agent.steps.at(-1)?.message ?? agent.message;
-    agentStatus.textContent = `${agent.state} · step ${agent.step}/${agent.maxSteps} · ${latest}`;
+    agentStatus.textContent = `${agent.state} · ${latest}`;
   }
 }
 function renderUnavailable(
@@ -112,7 +112,6 @@ function renderUnavailable(
     (error instanceof Error ? error.message : undefined) ??
     "Open a normal http(s) web page; browser internal pages cannot be inspected.";
   const url = tab.url ? ` Current tab: ${tab.url}` : "";
-  const vision = response.vision;
   const state = document.querySelector<HTMLElement>("#state");
   const title = document.querySelector<HTMLElement>("#page-state-title");
   if (state) {
@@ -140,20 +139,6 @@ function renderUnavailable(
   setHtml(
     "#detections",
     "No page content was available, so no sensitive values were sent to the agent."
-  );
-  setHtml(
-    "#performance",
-    [
-      metric(
-        "last inference",
-        vision?.lastInferenceMs
-          ? `${Math.round(vision.lastInferenceMs)}ms`
-          : "not run"
-      ),
-      metric("backend", vision?.backend ?? "NONE"),
-      metric("model", vision?.state ?? "NOT_LOADED"),
-      metric("agent payload", "0 DOM refs")
-    ].join("")
   );
   renderAgentStatus(response.agent, response.visual?.text);
   const pendingCard = document.querySelector<HTMLElement>("#pending-card");
@@ -282,24 +267,6 @@ async function render(): Promise<void> {
       : "No sensitive data detected on this page. Page state: CLEAR."
   );
   renderAgentStatus(agent, response.visual?.text);
-  const vision = response.vision;
-  setHtml(
-    "#performance",
-    [
-      metric(
-        "last inference",
-        vision?.lastInferenceMs
-          ? `${Math.round(vision.lastInferenceMs)}ms`
-          : "pending"
-      ),
-      metric("backend", vision?.backend ?? "NONE"),
-      metric("model", vision?.state ?? "NOT_LOADED"),
-      metric(
-        "agent payload",
-        `${current.elements.filter((e) => e.visible).length} DOM refs`
-      )
-    ].join("")
-  );
   const pendingCard = document.querySelector<HTMLElement>("#pending-card");
   const pending = response.pending ?? [];
   if (pendingCard) pendingCard.hidden = pending.length === 0;

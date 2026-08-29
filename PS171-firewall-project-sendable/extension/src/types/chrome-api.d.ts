@@ -1,5 +1,6 @@
 declare const chrome: {
   runtime: {
+    getURL(path: string): string;
     sendMessage(message: unknown): Promise<unknown>;
     onMessage: {
       addListener(
@@ -12,6 +13,15 @@ declare const chrome: {
     };
   };
   tabs: {
+    get(tabId: number): Promise<{
+      id?: number;
+      url?: string;
+      title?: string;
+      windowId?: number;
+    }>;
+    create(createProperties: { url: string; windowId?: number }): Promise<{
+      id?: number;
+    }>;
     query(queryInfo: {
       active?: boolean;
       currentWindow?: boolean;
@@ -30,6 +40,13 @@ declare const chrome: {
       options?: { format?: "jpeg" | "png"; quality?: number }
     ): Promise<string>;
     update(tabId: number, updateProperties: { url: string }): Promise<unknown>;
+  };
+  downloads: {
+    download(options: {
+      url: string;
+      filename: string;
+      saveAs?: boolean;
+    }): Promise<number>;
   };
   scripting: {
     executeScript(details: {

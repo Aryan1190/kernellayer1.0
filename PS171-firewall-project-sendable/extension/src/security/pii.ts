@@ -23,7 +23,7 @@ const patterns: Array<{
     type: "CARD_NUMBER",
     regex: /(?<![0-9])(?:[0-9][ -]?){13,19}(?![0-9])/g,
     confidence: 0.94,
-    reason: "payment card candidate with Luhn validation"
+    reason: "payment card candidate; protected conservatively"
   },
   {
     type: "AUTH_TOKEN",
@@ -59,23 +59,6 @@ const patterns: Array<{
     reason: "postal address pattern"
   }
 ];
-function luhn(candidate: string): boolean {
-  const digits = candidate.replace(/\D/g, "");
-  if (digits.length < 13 || digits.length > 19) return false;
-  let sum = 0;
-  let doubleIt = false;
-  for (let i = digits.length - 1; i >= 0; i -= 1) {
-    const digit = Number(digits[i]);
-    const value = doubleIt
-      ? digit * 2 > 9
-        ? digit * 2 - 9
-        : digit * 2
-      : digit;
-    sum += value;
-    doubleIt = !doubleIt;
-  }
-  return sum % 10 === 0;
-}
 export function detectText(
   text: string,
   source: "TEXT" | "VISION" = "TEXT"
@@ -90,7 +73,9 @@ export function detectText(
         (digitCount.length < 10 || digitCount.length > 15)
       )
         continue;
-      if (pattern.type === "CARD_NUMBER" && !luhn(value)) continue;
+      // Protect card-like values conservatively. Real pages often contain
+      // masked/test/partially formatted numbers that do not pass Luhn; the
+      // firewall must not expose them just because validation is incomplete.
       const confidence = pattern.confidence;
       detections.push({
         id: `${source.toLowerCase()}-${detections.length + 1}`,

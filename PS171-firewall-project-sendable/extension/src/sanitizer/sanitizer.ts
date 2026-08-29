@@ -54,13 +54,15 @@ export function sanitizeContext(
   const values = [
     context.title,
     context.pageText,
-    context.hiddenText,
-    context.embeddedText,
-    ...context.elements.map((element) =>
-      [element.text, element.ariaLabel, element.placeholder]
-        .filter(Boolean)
-        .join(" ")
-    )
+    // Protected Content is a user-facing screen report. Do not include
+    // hidden text, iframe buffers, scripts, or DOM metadata here.
+    ...context.elements
+      .filter((element) => element.visible)
+      .map((element) =>
+        [element.text, element.ariaLabel, element.placeholder]
+          .filter(Boolean)
+          .join(" ")
+      )
   ]
     .filter(Boolean)
     .join("\n");
@@ -68,8 +70,8 @@ export function sanitizeContext(
   const elementDetections: Detection[] = context.elements.flatMap((element) => {
     // A sensitive field can be empty. Only list actual values in Protected
     // Content; the field remains guarded through element.sensitive.
-    const detections = detectElement(element).filter(
-      (detection) => Boolean(detection.value)
+    const detections = detectElement(element).filter((detection) =>
+      Boolean(detection.value)
     );
     if (
       element.sensitiveValuePresent &&
@@ -93,19 +95,10 @@ export function sanitizeContext(
           : undefined
       }));
     }
-    return element.sensitive
-      ? [
-          {
-            id: `element-${element.id}`,
-            type: "OTHER" as const,
-            source: "DOM" as const,
-            confidence: 0.9,
-            elementId: element.id,
-            reason: "element marked sensitive",
-            maskedValue: "[hidden]"
-          }
-        ]
-      : [];
+    // Metadata such as name="card-number" or a label saying "password"
+    // protects the live control, but is not sensitive content by itself.
+    // Only show Protected Content when an actual value was detected.
+    return [];
   });
   const sanitizedElements = context.elements
     .filter((element) => element.visible)
