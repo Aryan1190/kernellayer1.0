@@ -57,7 +57,9 @@ await build({
   platform: "browser",
   target: "es2022",
   outdir: out,
-  sourcemap: true,
+  // Source maps are development-only and are not loaded by the extension.
+  // Omitting them reduces the shipped package without changing runtime code.
+  sourcemap: false,
   logLevel: "info"
 });
 console.log(`Built extension at ${out}`);

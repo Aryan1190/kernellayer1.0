@@ -40,6 +40,9 @@ declare const chrome: {
       options?: { format?: "jpeg" | "png"; quality?: number }
     ): Promise<string>;
     update(tabId: number, updateProperties: { url: string }): Promise<unknown>;
+    onRemoved: {
+      addListener(listener: (tabId: number) => void): void;
+    };
   };
   downloads: {
     download(options: {

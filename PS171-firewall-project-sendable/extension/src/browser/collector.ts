@@ -19,6 +19,10 @@ function isVisible(element: Element): boolean {
   return (
     rect.width > 0 &&
     rect.height > 0 &&
+    rect.right > 0 &&
+    rect.bottom > 0 &&
+    rect.left < window.innerWidth &&
+    rect.top < window.innerHeight &&
     style?.display !== "none" &&
     style?.visibility !== "hidden"
   );
@@ -61,7 +65,14 @@ function sensitiveTextRegions(): Region[] {
       const range = document.createRange();
       range.selectNodeContents(node);
       const rect = range.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0)
+      if (
+        rect.width > 0 &&
+        rect.height > 0 &&
+        rect.right > 0 &&
+        rect.bottom > 0 &&
+        rect.left < window.innerWidth &&
+        rect.top < window.innerHeight
+      )
         regions.push({
           x: rect.x,
           y: rect.y,
@@ -73,6 +84,39 @@ function sensitiveTextRegions(): Region[] {
     node = walker.nextNode();
   }
   return regions.slice(0, 200);
+}
+
+function viewportText(): string {
+  // JSDOM (used by unit tests) has no layout engine or Range rectangles.
+  // In Chrome we always use the viewport-aware branch below.
+  if (typeof Range.prototype.getBoundingClientRect !== "function")
+    return boundedText(
+      document.body?.innerText ?? document.body?.textContent,
+      20000
+    );
+  const values: string[] = [];
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  let node: Node | null = walker.nextNode();
+  while (node) {
+    const text = node.textContent?.replace(/\s+/g, " ").trim();
+    const parent = node.parentElement;
+    if (text && parent && !/^(script|style|noscript)$/i.test(parent.tagName)) {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const rect = range.getBoundingClientRect();
+      if (
+        rect.width > 0 &&
+        rect.height > 0 &&
+        rect.right > 0 &&
+        rect.bottom > 0 &&
+        rect.left < window.innerWidth &&
+        rect.top < window.innerHeight
+      )
+        values.push(text);
+    }
+    node = walker.nextNode();
+  }
+  return boundedText(values.join("\n"), 20000);
 }
 export function collectPageContext(): PageContext {
   const elements: PageElement[] = Array.from(
@@ -143,7 +187,7 @@ export function collectPageContext(): PageContext {
     .filter(Boolean)
     .join("\n")
     .slice(0, 10000);
-  const visibleText = document.body?.innerText ?? "";
+  const visibleText = viewportText();
   const fullText = document.body?.textContent ?? "";
   const hiddenText = fullText
     .replace(visibleText, "")

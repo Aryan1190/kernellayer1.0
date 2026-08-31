@@ -92,6 +92,21 @@ async function getActiveTab(): Promise<ActiveTab> {
   });
   return tabs[0] ?? {};
 }
+async function loadLiveBackdrop(): Promise<void> {
+  const tab = await getActiveTab();
+  if (!tab.id) return;
+  const response = (await chrome.runtime.sendMessage({
+    type: "PS171_GET_POPUP_BACKDROP",
+    tabId: tab.id,
+    windowId: tab.windowId
+  })) as { ok?: boolean; backdrop?: string };
+  if (!response.ok || !response.backdrop) return;
+  document.body.style.setProperty(
+    "--live-backdrop",
+    `url("${response.backdrop}")`
+  );
+  document.body.classList.add("live-backdrop");
+}
 async function readContext(tabId: number): Promise<PageContext> {
   let lastError: unknown;
   for (let attempt = 0; attempt < 8; attempt += 1) {
@@ -427,5 +442,43 @@ void render().catch((error: unknown) =>
     `<div class="decision blocked">ERROR</div><div class="reason">${safe(userError(error, "Unable to read local page status."))}</div>`
   )
 );
+const app = document.querySelector<HTMLElement>("#app");
+let pointerFrame = 0;
+let pointerTarget = { x: 210, y: 120 };
+let pointerPosition = { x: 210, y: 120 };
+app?.addEventListener("pointermove", (event) => {
+  const bounds = app.getBoundingClientRect();
+  pointerTarget = {
+    x: event.clientX - bounds.left,
+    y: event.clientY - bounds.top
+  };
+  if (pointerFrame) return;
+  const animatePointer = () => {
+    pointerPosition.x += (pointerTarget.x - pointerPosition.x) * 0.12;
+    pointerPosition.y += (pointerTarget.y - pointerPosition.y) * 0.12;
+    document.body.style.setProperty("--mx", `${pointerPosition.x}px`);
+    document.body.style.setProperty("--my", `${pointerPosition.y}px`);
+    if (
+      Math.abs(pointerTarget.x - pointerPosition.x) +
+        Math.abs(pointerTarget.y - pointerPosition.y) >
+      0.5
+    )
+      pointerFrame = requestAnimationFrame(animatePointer);
+    else pointerFrame = 0;
+  };
+  pointerFrame = requestAnimationFrame(animatePointer);
+});
+app?.addEventListener("pointerleave", () => {
+  pointerTarget = { x: 210, y: 120 };
+});
 const refreshTimer = window.setInterval(() => void render(), 1200);
+// The popup is a separate Chrome surface, so CSS cannot refract the tab
+// directly. Refresh the redacted tab image periodically to keep the glass
+// responsive when the page changes, while staying below capture rate limits.
+const backdropTimer = window.setInterval(
+  () => void loadLiveBackdrop().catch(() => undefined),
+  1000
+);
 window.addEventListener("unload", () => window.clearInterval(refreshTimer));
+window.addEventListener("unload", () => window.clearInterval(backdropTimer));
+void loadLiveBackdrop().catch(() => undefined);
